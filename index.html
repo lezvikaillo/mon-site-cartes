@@ -10,6 +10,7 @@
     button { padding: 12px 24px; font-size: 16px; font-weight: bold; cursor: pointer; border-radius: 8px; border: none; background: #dc2626; color: white; margin: 10px; transition: background 0.2s; }
     button:hover:not(:disabled) { background: #b91c1c; }
     button:disabled { background: #444; cursor: not-allowed; }
+    .stock-badge { display: inline-block; background: #272736; border: 1px solid #444; padding: 6px 14px; border-radius: 20px; font-size: 14px; margin-bottom: 10px; }
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 16px; max-width: 1000px; margin: 30px auto; }
     .card { background: #1e1e28; border-radius: 10px; padding: 10px; position: relative; border: 2px solid #333; transition: transform 0.2s; }
     .card:hover { transform: scale(1.05); }
@@ -26,6 +27,8 @@
   <h1>La Fosse d'Averne</h1>
   <p>Ouverture de boosters et classeur partagé</p>
 
+  <div class="stock-badge">Boosters disponibles : <strong id="booster-count">0</strong></div>
+  <br>
   <button id="open-btn" onclick="openBooster()">Ouvrir un Booster (5 cartes)</button>
   <p id="status"></p>
 
@@ -41,8 +44,20 @@
     const SUPABASE_KEY = 'TA-CLE-ANON-PUBLIC';
     const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-    // Charger le classeur dès l'arrivée sur la page
-    loadBinder();
+    // Charger le stock et le classeur au démarrage
+    refreshAll();
+
+    async function loadBoosterStock() {
+      const { data, error } = await db
+        .from('global_boosters')
+        .select('available')
+        .eq('id', 1)
+        .single();
+
+      const count = (!error && data) ? data.available : 0;
+      document.getElementById('booster-count').textContent = count;
+      document.getElementById('open-btn').disabled = count <= 0;
+    }
 
     async function openBooster() {
       const btn = document.getElementById('open-btn');
@@ -54,7 +69,7 @@
 
       if (error) {
         status.textContent = error.message;
-        btn.disabled = false;
+        await loadBoosterStock();
         return;
       }
 
@@ -68,8 +83,7 @@
         </div>
       `).join('');
 
-      btn.disabled = false;
-      loadBinder();
+      await refreshAll();
     }
 
     async function loadBinder() {
@@ -95,6 +109,10 @@
       }).join('');
 
       document.getElementById('progress').textContent = `${unlockedCount}/${(allCards || []).length}`;
+    }
+
+    async function refreshAll() {
+      await Promise.all([loadBoosterStock(), loadBinder()]);
     }
   </script>
 </body>
