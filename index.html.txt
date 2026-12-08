@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Mon Classeur de Cartes</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #121218; color: #fff; text-align: center; padding: 20px; }
+    button { padding: 10px 20px; font-size: 16px; cursor: pointer; border-radius: 8px; border: none; background: #6366f1; color: white; margin: 5px; }
+    button:disabled { background: #444; cursor: not-allowed; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 16px; max-width: 1000px; margin: 30px auto; }
+    .card { background: #1e1e28; border-radius: 10px; padding: 10px; position: relative; border: 2px solid #333; transition: transform 0.2s; }
+    .card:hover { transform: scale(1.05); }
+    .card img { width: 100%; border-radius: 6px; }
+    .locked { filter: grayscale(1) opacity(0.3); }
+    .badge { position: absolute; top: 8px; right: 8px; background: #ef4444; padding: 2px 8px; border-radius: 12px; font-weight: bold; font-size: 12px; }
+    .legendaire { border-color: #f59e0b; box-shadow: 0 0 12px rgba(245, 158, 11, 0.4); }
+    .epique { border-color: #a855f7; }
+    .rare { border-color: #3b82f6; }
+  </style>
+</head>
+<body>
+
+  <h1>Ouverture de Boosters & Classeur</h1>
+
+  <!-- Zone de connexion -->
+  <div id="auth-box">
+    <input type="email" id="email" placeholder="Ton email">
+    <input type="password" id="password" placeholder="Mot de passe (6 car. min)">
+    <button onclick="signUp()">S'inscrire</button>
+    <button onclick="signIn()">Se connecter</button>
+  </div>
+
+  <!-- Zone de jeu -->
+  <div id="game-box" style="display:none;">
+    <p id="user-info"></p>
+    <button onclick="signOut()">Déconnexion</button>
+    <hr style="border-color:#2a2a35; margin: 20px 0;">
+
+    <button id="open-btn" onclick="openBooster()">Ouvrir un Booster (5 cartes)</button>
+    <p id="status"></p>
+
+    <!-- Résultat du booster ouvert -->
+    <div id="booster-result" class="grid"></div>
+
+    <h2>Mon Classeur (<span id="progress">0/0</span>)</h2>
+    <div id="binder" class="grid"></div>
+  </div>
+
+  <script>
+    // REMPLACE CES DEUX VALEURS PAR TES CLÉS SUPABASE
+    const SUPABASE_URL = 'https://TON-PROJET.supabase.co';
+    const SUPABASE_KEY = 'TA-CLE-ANON-PUBLIC';
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    // Vérifier si l'utilisateur est déjà connecté au chargement
+    db.auth.onAuthStateChange((event, session) => {
+      if (session) {
+        document.getElementById('auth-box').style.display = 'none';
+        document.getElementById('game-box').style.display = 'block';
+        document.getElementById('user-info').textContent = 'Connecté : ' + session.user.email;
+        loadBinder();
+      } else {
+        document.getElementById('auth-box').style.display = 'block';
+        document.getElementById('game-box').style.display = 'none';
+      }
+    });
+
+    async function signUp() {
+      const email = document.getElementById('email').value;
+      const password = document.getElementById('password').value;
+      const { error } = await db.auth.signUp({ email, password });
+      alert(error ? error.message : 'Compte créé ! Tu es connecté.');
+    }
+
+    async function signIn() {
+      const email = document.getElementById('email').value;
+      const password = document.getElementById('password').value;
+      const { error } = await db.auth.signInWithPassword({ email, password });
+      if (error) alert(error.message);
+    }
+
+    async function signOut() {
+      await db.auth.signOut();
+    }
+
+    async function openBooster() {
+      const btn = document.getElementById('open-btn');
+      const status = document.getElementById('status');
+      btn.disabled = true;
+      status.textContent = 'Ouverture en cours...';
+
+      // Appel de la fonction serveur anti-triche
+      const { data, error } = await db.rpc('open_booster');
+
+      if (error) {
+        status.textContent = 'Erreur : ' + error.message;
+        btn.disabled = false;
+        return;
+      }
+
+      status.textContent = 'Voici tes nouvelles cartes !';
+      const resultDiv = document.getElementById('booster-result');
+      resultDiv.innerHTML = data.map(card => `
+        <div class="card ${card.rarity}">
+          <img src="${card.image_url}" alt="${card.name}">
+          <div><strong>${card.name}</strong></div>
+          <small>${card.rarity.toUpperCase()}</small>
+        </div>
+      `).join('');
+
+      btn.disabled = false;
+      loadBinder(); // Actualiser le classeur
+    }
+
+    async function loadBinder() {
+      // Récupérer toutes les cartes du jeu + celles du joueur
+      const { data: allCards } = await db.from('cards').select('*').order('id');
+      const { data: myCards } = await db.from('user_cards').select('card_id, quantity');
+
+      const ownedMap = {};
+      (myCards || []).forEach(item => ownedMap[item.card_id] = item.quantity);
+
+      let unlockedCount = 0;
+      const binderDiv = document.getElementById('binder');
+
+      binderDiv.innerHTML = (allCards || []).map(card => {
+        const qty = ownedMap[card.id] || 0;
+        if (qty > 0) unlockedCount++;
+        return `
+          <div class="card ${qty > 0 ? card.rarity : 'locked'}">
+            ${qty > 1 ? `<span class="badge">x${qty}</span>` : ''}
+            <img src="${card.image_url}" alt="${card.name}">
+            <div><strong>${qty > 0 ? card.name : '???'}</strong></div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('progress').textContent = `${unlockedCount}/${allCards.length}`;
+    }
+  </script>
+</body>
+</html>
