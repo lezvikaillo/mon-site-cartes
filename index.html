@@ -2,11 +2,13 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <title>Mon Classeur de Cartes</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>La Fosse d'Averne - Classeur Commun</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     body { font-family: system-ui, sans-serif; background: #121218; color: #fff; text-align: center; padding: 20px; }
-    button { padding: 10px 20px; font-size: 16px; cursor: pointer; border-radius: 8px; border: none; background: #6366f1; color: white; margin: 5px; }
+    button { padding: 12px 24px; font-size: 16px; font-weight: bold; cursor: pointer; border-radius: 8px; border: none; background: #dc2626; color: white; margin: 10px; transition: background 0.2s; }
+    button:hover:not(:disabled) { background: #b91c1c; }
     button:disabled { background: #444; cursor: not-allowed; }
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 16px; max-width: 1000px; margin: 30px auto; }
     .card { background: #1e1e28; border-radius: 10px; padding: 10px; position: relative; border: 2px solid #333; transition: transform 0.2s; }
@@ -21,31 +23,17 @@
 </head>
 <body>
 
-  <h1>Ouverture de Boosters & Classeur</h1>
+  <h1>La Fosse d'Averne</h1>
+  <p>Ouverture de boosters et classeur partagé</p>
 
-  <!-- Zone de connexion -->
-  <div id="auth-box">
-    <input type="email" id="email" placeholder="Ton email">
-    <input type="password" id="password" placeholder="Mot de passe (6 car. min)">
-    <button onclick="signUp()">S'inscrire</button>
-    <button onclick="signIn()">Se connecter</button>
-  </div>
+  <button id="open-btn" onclick="openBooster()">Ouvrir un Booster (5 cartes)</button>
+  <p id="status"></p>
 
-  <!-- Zone de jeu -->
-  <div id="game-box" style="display:none;">
-    <p id="user-info"></p>
-    <button onclick="signOut()">Déconnexion</button>
-    <hr style="border-color:#2a2a35; margin: 20px 0;">
+  <!-- Résultat du booster ouvert -->
+  <div id="booster-result" class="grid"></div>
 
-    <button id="open-btn" onclick="openBooster()">Ouvrir un Booster (5 cartes)</button>
-    <p id="status"></p>
-
-    <!-- Résultat du booster ouvert -->
-    <div id="booster-result" class="grid"></div>
-
-    <h2>Mon Classeur (<span id="progress">0/0</span>)</h2>
-    <div id="binder" class="grid"></div>
-  </div>
+  <h2>Classeur Communautaire (<span id="progress">0/0</span>)</h2>
+  <div id="binder" class="grid"></div>
 
   <script>
     // REMPLACE CES DEUX VALEURS PAR TES CLÉS SUPABASE
@@ -53,36 +41,8 @@
     const SUPABASE_KEY = 'TA-CLE-ANON-PUBLIC';
     const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-    // Vérifier si l'utilisateur est déjà connecté au chargement
-    db.auth.onAuthStateChange((event, session) => {
-      if (session) {
-        document.getElementById('auth-box').style.display = 'none';
-        document.getElementById('game-box').style.display = 'block';
-        document.getElementById('user-info').textContent = 'Connecté : ' + session.user.email;
-        loadBinder();
-      } else {
-        document.getElementById('auth-box').style.display = 'block';
-        document.getElementById('game-box').style.display = 'none';
-      }
-    });
-
-    async function signUp() {
-      const email = document.getElementById('email').value;
-      const password = document.getElementById('password').value;
-      const { error } = await db.auth.signUp({ email, password });
-      alert(error ? error.message : 'Compte créé ! Tu es connecté.');
-    }
-
-    async function signIn() {
-      const email = document.getElementById('email').value;
-      const password = document.getElementById('password').value;
-      const { error } = await db.auth.signInWithPassword({ email, password });
-      if (error) alert(error.message);
-    }
-
-    async function signOut() {
-      await db.auth.signOut();
-    }
+    // Charger le classeur dès l'arrivée sur la page
+    loadBinder();
 
     async function openBooster() {
       const btn = document.getElementById('open-btn');
@@ -90,16 +50,15 @@
       btn.disabled = true;
       status.textContent = 'Ouverture en cours...';
 
-      // Appel de la fonction serveur anti-triche
-      const { data, error } = await db.rpc('open_booster');
+      const { data, error } = await db.rpc('open_global_booster');
 
       if (error) {
-        status.textContent = 'Erreur : ' + error.message;
+        status.textContent = error.message;
         btn.disabled = false;
         return;
       }
 
-      status.textContent = 'Voici tes nouvelles cartes !';
+      status.textContent = 'Nouvelles cartes ajoutées au classeur commun !';
       const resultDiv = document.getElementById('booster-result');
       resultDiv.innerHTML = data.map(card => `
         <div class="card ${card.rarity}">
@@ -110,16 +69,15 @@
       `).join('');
 
       btn.disabled = false;
-      loadBinder(); // Actualiser le classeur
+      loadBinder();
     }
 
     async function loadBinder() {
-      // Récupérer toutes les cartes du jeu + celles du joueur
       const { data: allCards } = await db.from('cards').select('*').order('id');
-      const { data: myCards } = await db.from('user_cards').select('card_id, quantity');
+      const { data: sharedCards } = await db.from('global_cards').select('card_id, quantity');
 
       const ownedMap = {};
-      (myCards || []).forEach(item => ownedMap[item.card_id] = item.quantity);
+      (sharedCards || []).forEach(item => ownedMap[item.card_id] = item.quantity);
 
       let unlockedCount = 0;
       const binderDiv = document.getElementById('binder');
@@ -136,7 +94,7 @@
         `;
       }).join('');
 
-      document.getElementById('progress').textContent = `${unlockedCount}/${allCards.length}`;
+      document.getElementById('progress').textContent = `${unlockedCount}/${(allCards || []).length}`;
     }
   </script>
 </body>
